@@ -1,0 +1,1 @@
+{ "name": "worktrees", "version": "0.12.0", "description": "git worktree を次にやることで分けたボードと、今の作業場所を表示する", "types": "./types/index.d.ts" }
