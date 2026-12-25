@@ -31,3 +31,7 @@ claude plugin install worktrees@worktree-board
 - ターミナルボタン: Ghostty
 - VS Code ボタン: Visual Studio Code
 - 画面を開くボタン: Docker Compose のサービス名が app で、コンテナ側のポートが 3000
+
+### ライセンス
+
+MIT
