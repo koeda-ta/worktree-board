@@ -1,5 +1,5 @@
 {
-  "name": "koeda-plugins",
+  "name": "worktree-board",
   "owner": { "name": "koeda" },
   "plugins": [{ "name": "worktrees", "source": "./worktrees" }]
 }

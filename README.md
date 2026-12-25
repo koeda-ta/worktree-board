@@ -1,8 +1,6 @@
-## koeda-plugins
+## worktree-board
 
-Claude Code のプラグインを置くマーケットプレイスです。
-
-### worktrees
+Claude Code のプラグイン worktrees を配布するリポジトリです。
 
 git worktree を、次にやることで分けて並べるボードです。/worktrees で開きます。
 
@@ -21,8 +19,8 @@ git worktree を、次にやることで分けて並べるボードです。/wor
 ### インストール
 
 ```
-claude plugin marketplace add koeda-ta/koeda-plugins
-claude plugin install worktrees@koeda-plugins
+claude plugin marketplace add koeda-ta/worktree-board
+claude plugin install worktrees@worktree-board
 ```
 
 ### 前提
