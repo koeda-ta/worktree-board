@@ -297,6 +297,76 @@ test('確認してからゴミ箱に移し、登録を消せなければ元に�
   await ui.unmount()
 })
 
+test('片付けの worktree だけをまとめて削除し、変更が増えたものと失敗したものは残す', async ($, on) => {
+  const names = ['main', 'now', 'done1', 'done2', 'dirty', 'locked', 'open']
+  const list = names
+    .map(name => `worktree /w/${name}\0HEAD ${name}\0branch refs/heads/b-${name}\0\0`)
+    .join('')
+  const existing = new Set(names)
+  const removals: string[] = []
+  const toasts: string[] = []
+  let isDirty = false
+  on('env.get', () => ({ value: '/home/me' }))
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+
+    return { value: undefined } as never
+  })
+  on('process.run', (_, e) => {
+    const argv = e.argv.join(' ')
+    const name = argv.match(/\/w\/(\w+)/)?.[1] ?? ''
+    if (e.argv[0] === 'date') return ran('20261225-150000\n')
+    if (e.argv[0] === 'mv') removals.push(argv)
+    if (argv.startsWith('git worktree remove')) {
+      if (name === 'locked') return { value: { ...ran().value, exitCode: 128 } }
+      existing.delete(name)
+    }
+    if (argv === 'git worktree list --porcelain -z') {
+      return ran(
+        list
+          .split('\0\0')
+          .filter(block => existing.has(block.match(/\/w\/(\w+)/)?.[1] ?? ''))
+          .map(block => `${block}\0\0`)
+          .join(''),
+      )
+    }
+    if (argv === 'git rev-parse --show-toplevel') return ran('/w/now\n')
+    if (argv === 'git -C /w/dirty status --porcelain') return ran(isDirty ? ' M a\n' : '')
+    if (argv === 'git -C /w/open merge-base --is-ancestor HEAD origin/HEAD') {
+      return { value: { ...ran().value, exitCode: 1 } }
+    }
+    if (argv.includes('rev-parse HEAD')) return ran(`${name}\n`)
+    if (argv.includes('--first-parent')) return ran('base other\n')
+
+    return ran()
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ type: 'Text', text: /^片付け（6）$/ })).toBeDefined()
+
+  await ui.press({ key: 'remove-all' })
+  expect(await ui.find({ type: 'Text', text: /^次の 4 件のフォルダ/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^- (main|now|open)$/ })).toBeUndefined()
+  await ui.press({ key: 'remove-all-cancel' })
+  expect(removals).toEqual([])
+
+  await ui.press({ key: 'remove-all' })
+  isDirty = true
+  await ui.press({ key: 'remove-all-confirm' })
+  expect(removals).toEqual([
+    'mv /w/done1 /home/me/.Trash/done1 20261225-150000',
+    'mv /w/done2 /home/me/.Trash/done2 20261225-150000',
+    'mv /w/locked /home/me/.Trash/locked 20261225-150000',
+    'mv /home/me/.Trash/locked 20261225-150000 /w/locked',
+  ])
+  expect(toasts.at(-1)).toMatch(/2 件をゴミ箱に移しました。状態が変わった 1 件は残しました。1 件は削除できませんでした: locked/)
+  expect(await ui.find({ type: 'Text', text: /^done1$/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^未コミット 1 件$/ })).toBeDefined()
+  expect(await ui.find({ key: 'remove-all' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('ブランチのない worktree に未プッシュのコミットがあれば削除しない', async ($, on) => {
   const moved: string[] = []
   const toasts: string[] = []

@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Snapshot, Worktree } from '../types'
 import { fetchAppPorts } from './apps'
-import { buildBoard } from './board'
+import { buildBoard, removableFinished } from './board'
 import type { Card, Group } from './board'
 import { createWorktree } from './create'
 import { run } from './process'
@@ -37,6 +37,11 @@ const removing = atom(
   null as string | null,
 )
 
+const isConfirmingRemoveAll = atom(
+  { plugin: 'worktrees', key: 'isConfirmingRemoveAll' } as const,
+  false as boolean,
+)
+
 const isFormOpen = atom(
   { plugin: 'worktrees', key: 'isFormOpen' } as const,
   false as boolean,
@@ -60,6 +65,7 @@ let isTurnRunning = false
 let isMoving = false
 let latestRefresh = 0
 let isCreating = false
+let isRemovingAll = false
 let typedBranch = ''
 
 type Entry = Pick<Worktree, 'path' | 'name' | 'branch' | 'headCommit' | 'isMain'>
@@ -456,6 +462,61 @@ async function removeWorktree($: EngineInterface, tree: Worktree) {
   await refresh($)
 }
 
+/** 確認した worktree のうち、今も片付けてよいもの。確認のあとに作業が始まったものを除く */
+async function stillRemovable($: EngineInterface, confirmed: Worktree[]) {
+  const latest = keepPreviousPullRequests(await collect($), await read($, snapshot))
+  const confirmedPaths = new Set(confirmed.map(({ path }) => path))
+
+  return removableFinished(latest.worktrees).filter(({ path }) =>
+    confirmedPaths.has(path),
+  )
+}
+
+/** １つずつゴミ箱に移し、移せなかったものの名前と理由を返す */
+async function moveAllToTrash($: EngineInterface, trees: Worktree[]) {
+  const failures: string[] = []
+  for (const tree of trees) {
+    try {
+      await moveToTrash($, tree)
+    } catch (error) {
+      failures.push(`${tree.name}: ${String(error)}`)
+    }
+  }
+
+  return failures
+}
+
+function removeAllResult(confirmed: number, attempted: number, failures: string[]) {
+  const skipped = confirmed - attempted
+  const messages = [`${attempted - failures.length} 件をゴミ箱に移しました。`]
+  if (skipped > 0) messages.push(`状態が変わった ${skipped} 件は残しました。`)
+  if (failures.length > 0) {
+    messages.push(`${failures.length} 件は削除できませんでした: ${failures.join('、')}`)
+  }
+
+  return messages.join('')
+}
+
+async function removeAll($: EngineInterface, confirmed: Worktree[]) {
+  if (isRemovingAll) return
+
+  isRemovingAll = true
+  try {
+    await update($, isConfirmingRemoveAll, () => false)
+    $.ui.toast(`${confirmed.length} 件を削除しています`)
+
+    const trees = await stillRemovable($, confirmed)
+    const failures = await moveAllToTrash($, trees)
+    $.ui.toast(removeAllResult(confirmed.length, trees.length, failures))
+  } catch (error) {
+    $.ui.toast(`削除できませんでした: ${String(error)}`)
+  } finally {
+    isRemovingAll = false
+  }
+
+  await refresh($)
+}
+
 function removalNotice({ changes, branch }: Worktree) {
   const uncommitted = changes ? `未コミットの ${changes} 件ごと` : ''
   const kept = branch === null ? '' : 'ブランチは残ります。'
@@ -526,9 +587,11 @@ export const register: Register = on => {
     const { Box, Text, Button, Input } = table
     const shown = await read($, snapshot)
     const removingPath = await read($, removing)
+    const isRemoveAllOpen = await read($, isConfirmingRemoveAll)
     const isCreateFormOpen = await read($, isFormOpen)
     const board = buildBoard(shown?.worktrees ?? [])
     const ordered = board.flatMap(({ cards }) => cards)
+    const finishedTrees = removableFinished(shown?.worktrees ?? [])
 
     const summary = ({ tree, group, reasons }: Card) => (
       <Box flexDirection="column">
@@ -688,6 +751,42 @@ export const register: Register = on => {
       </Box>
     )
 
+    const removeAllConfirmation = () => (
+      <Box flexDirection="column">
+        <Text color="warning">
+          {`次の ${finishedTrees.length} 件のフォルダをゴミ箱に移します。ブランチは残ります。`}
+        </Text>
+        {finishedTrees.map(({ name }) => (
+          <Text>{`- ${name}`}</Text>
+        ))}
+        <Box gap={1}>
+          <Button
+            key="remove-all-confirm"
+            label="すべて削除する"
+            onPress={() => removeAll($, finishedTrees)}
+          />
+          <Button
+            key="remove-all-cancel"
+            label="やめる"
+            onPress={() => update($, isConfirmingRemoveAll, () => false)}
+          />
+        </Box>
+      </Box>
+    )
+
+    const removeAllControl = () =>
+      isRemoveAllOpen ? (
+        removeAllConfirmation()
+      ) : (
+        <Box>
+          <Button
+            key="remove-all"
+            label="すべて削除"
+            onPress={() => update($, isConfirmingRemoveAll, () => true)}
+          />
+        </Box>
+      )
+
     const createForm = () => (
       <Box flexDirection="column" gap={1}>
         <Input
@@ -737,9 +836,10 @@ export const register: Register = on => {
             {`PR の状態を取得できませんでした: ${shown.pullRequestError}`}
           </Text>
         )}
-        {board.map(({ title, cards }) => (
+        {board.map(({ group, title, cards }) => (
           <Box flexDirection="column" gap={1}>
             <Text bold>{`${title}（${cards.length}）`}</Text>
+            {group === 'cleanup' && finishedTrees.length > 0 && removeAllControl()}
             {cards.map(row)}
           </Box>
         ))}
