@@ -20,6 +20,14 @@ export function buildBoard(worktrees: Worktree[]) {
   })).filter(({ cards }) => cards.length > 0)
 }
 
+/** 「片付け」に並ぶもののうち、削除できる worktree */
+export function removableFinished(worktrees: Worktree[]) {
+  return buildBoard(worktrees)
+    .filter(({ group }) => group === 'cleanup')
+    .flatMap(({ cards }) => cards.map(({ tree }) => tree))
+    .filter(({ isMain, isCurrent }) => !isMain && !isCurrent)
+}
+
 function compareForDisplay({ tree: a }: Card, { tree: b }: Card) {
   return (
     Number(b.isCurrent) - Number(a.isCurrent) ||

@@ -51,6 +51,8 @@ declare module 'claude-code' {
       snapshot: Shaped<Snapshot | null>
       /** 削除の確認を表示している worktree のパス */
       removing: string | null
+      /** まとめて削除する確認を表示しているか */
+      isConfirmingRemoveAll: boolean
       /** worktree の作成フォームを表示しているか */
       isFormOpen: boolean
     }
